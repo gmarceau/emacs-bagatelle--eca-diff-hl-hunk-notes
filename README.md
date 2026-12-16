@@ -257,7 +257,7 @@ These are my choices. Change or delete any of them in your copy.
   `hunk-notes-comment-line-face` are light blue (`#d9ecff`, `#a9d1f5`),
   in place of hunk-notes' yellow.
 
-## Left to your own config
+## Known limits
 
 - In org-mode buffers, `C-c ,` is org's `org-priority`, so the review
   keys do not work there. Unbind it in `org-mode-map` if you want them.
