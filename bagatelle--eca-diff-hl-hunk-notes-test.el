@@ -1,4 +1,4 @@
-;;; bagatelle-review-test.el --- Tests for bagatelle-review.el -*- lexical-binding: t -*-
+;;; bagatelle--eca-diff-hl-hunk-notes-test.el --- Tests for bagatelle--eca-diff-hl-hunk-notes.el -*- lexical-binding: t -*-
 
 ;; Copyright (C) 2026 Guillaume Marceau
 
@@ -21,7 +21,7 @@
 
 ;; Run from the repository root:
 ;;
-;;   emacs -Q --batch -l bagatelle-review-test.el -f ert-run-tests-batch-and-exit
+;;   emacs -Q --batch -l bagatelle--eca-diff-hl-hunk-notes-test.el -f ert-run-tests-batch-and-exit
 ;;
 ;; diff-hl, magit and hunk-notes come from your installed packages
 ;; (`package-initialize'); the ECA tests are skipped when eca is not
@@ -36,7 +36,7 @@
 (package-initialize)
 (add-to-list 'load-path (file-name-directory (or load-file-name
                                                  buffer-file-name)))
-(require 'bagatelle-review)
+(require 'bagatelle--eca-diff-hl-hunk-notes)
 (require 'magit)
 (require 'hunk-notes)
 
@@ -47,9 +47,6 @@
 (declare-function eca-session "eca-util")
 (declare-function eca-assoc "eca-util")
 (declare-function make-eca--session "eca-util")
-
-;; The binding the README suggests; the keymap tests check it.
-(keymap-global-set "C-c ," gm/bagatelle-review-entry-map)
 
 ;;;; Helpers
 
@@ -356,10 +353,156 @@ leaves point on the file line."
                    "No changes since HEAD"))
     (should (null (gm/bagatelle-review-test-review-buffers)))))
 
+;;;; gm/bagatelle-review-magit-current (C-c , m)
+
+(defun gm/bagatelle-review-test-magit-current-at (file-re line-re)
+  "Run the magit review command from magit-status; return its buffer.
+Point goes to LINE-RE inside FILE-RE first; with FILE-RE nil, to the
+start of the first line matching LINE-RE."
+  (with-current-buffer (gm/bagatelle-review-test-magit-status)
+    (if file-re
+        (gm/bagatelle-review-test-status-goto file-re line-re)
+      (goto-char (point-min))
+      (re-search-forward line-re)
+      (beginning-of-line))
+    (gm/bagatelle-review-magit-current)))
+
+(ert-deftest gm/bagatelle-review-magit-current/unstaged-hunk-opens-unstaged-review-on-its-line ()
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (gm/bagatelle-review-test-status-fixture)
+    (let ((review (gm/bagatelle-review-test-magit-current-at
+                   "^modified\\s-+d.txt$" "^\\+d 2 changed$")))
+      (should (equal (buffer-name review) "*hunk-notes git unstaged*"))
+      (with-current-buffer review
+        (should hunk-notes-mode)
+        (should (equal hunk-notes-diff-id "git-unstaged")))
+      (should (equal (gm/bagatelle-review-test-current-line review)
+                     "+d 2 changed")))))
+
+(ert-deftest gm/bagatelle-review-magit-current/staged-hunk-opens-staged-review-on-its-line ()
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (gm/bagatelle-review-test-status-fixture)
+    (let ((review (gm/bagatelle-review-test-magit-current-at
+                   "^new file\\s-+s.txt$" "^\\+staged line two$")))
+      (should (equal (buffer-name review) "*hunk-notes git staged*"))
+      (with-current-buffer review
+        (should hunk-notes-mode)
+        (should (equal hunk-notes-diff-id "git-staged")))
+      (should (equal (gm/bagatelle-review-test-current-line review)
+                     "+staged line two")))))
+
+(ert-deftest gm/bagatelle-review-magit-current/file-line-opens-on-the-file-header ()
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (gm/bagatelle-review-test-status-fixture)
+    (let ((review (gm/bagatelle-review-test-magit-current-at
+                   "^new file\\s-+s.txt$" nil)))
+      (should (equal (buffer-name review) "*hunk-notes git staged*"))
+      (should (equal (gm/bagatelle-review-test-current-line review)
+                     "diff --git a/s.txt b/s.txt")))))
+
+(ert-deftest gm/bagatelle-review-magit-current/section-heading-opens-at-the-top ()
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (gm/bagatelle-review-test-status-fixture)
+    (let ((review (gm/bagatelle-review-test-magit-current-at
+                   nil "^Unstaged changes")))
+      (should (equal (buffer-name review) "*hunk-notes git unstaged*"))
+      (should (= (with-current-buffer review (point)) 1)))))
+
+(ert-deftest gm/bagatelle-review-magit-current/untracked-file-is-a-user-error ()
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (gm/bagatelle-review-test-status-fixture)
+    (should (equal (gm/bagatelle-review-test-error-message
+                    (lambda ()
+                      (gm/bagatelle-review-test-magit-current-at
+                       nil "^Untracked files")))
+                   "An untracked file has no diff: stage it first, then review it"))
+    (should (null (gm/bagatelle-review-test-review-buffers)))))
+
+(ert-deftest gm/bagatelle-review-magit-current/commit-at-point-opens-its-review ()
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (gm/bagatelle-review-test-status-fixture)
+    ;; commit-one is not HEAD: the review is the commit at point, not
+    ;; the last commit.
+    (let* ((sha (gm/bagatelle-review-test-rev-parse "HEAD~1"))
+           (review (gm/bagatelle-review-test-magit-current-at
+                    nil "^[0-9a-f]+ commit-one$")))
+      (should (equal (buffer-name review) (format "*hunk-notes git %s*" sha)))
+      (with-current-buffer review
+        (should hunk-notes-mode)
+        (should (equal hunk-notes-diff-id (format "git-revision:%s" sha)))))))
+
+(ert-deftest gm/bagatelle-review-magit-current/empty-commit-at-point-is-a-user-error ()
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (gm/bagatelle-review-test-status-fixture)
+    (should (string-prefix-p
+             "No changes to review in "
+             (gm/bagatelle-review-test-error-message
+              (lambda ()
+                (gm/bagatelle-review-test-magit-current-at
+                 nil "^[0-9a-f]+ main commit-two$")))))
+    (should (null (gm/bagatelle-review-test-review-buffers)))))
+
+(ert-deftest gm/bagatelle-review-magit-current/nothing-at-point-says-what-it-reviews ()
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (gm/bagatelle-review-test-status-fixture)
+    (should (string-prefix-p
+             "Nothing to review here"
+             (gm/bagatelle-review-test-error-message
+              (lambda ()
+                (gm/bagatelle-review-test-magit-current-at
+                 nil "^Recent commits")))))
+    (with-temp-buffer
+      (should (string-prefix-p
+               "Not in a magit buffer"
+               (gm/bagatelle-review-test-error-message
+                #'gm/bagatelle-review-magit-current))))))
+
+(ert-deftest gm/bagatelle-review-magit-current/revision-buffer-is-reviewed-in-place ()
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (let ((sha (gm/bagatelle-review-test-rev-parse "HEAD"))
+          (hunk-notes-auto-enable-in-diff-buffers nil))
+      (with-current-buffer (magit-revision-setup-buffer "HEAD" nil nil)
+        (should-not hunk-notes-mode)
+        (goto-char (point-max))
+        (let ((point (point)))
+          (should (eq (gm/bagatelle-review-magit-current) (current-buffer)))
+          (should hunk-notes-mode)
+          (should (derived-mode-p 'magit-revision-mode))
+          (should (equal hunk-notes-diff-id (format "git-revision:%s" sha)))
+          (should (= (point) point))
+          ;; A second call leaves the review as it is.
+          (should (eq (gm/bagatelle-review-magit-current) (current-buffer)))
+          (should (equal hunk-notes-diff-id (format "git-revision:%s" sha))))
+        (should (null (gm/bagatelle-review-test-review-buffers)))))))
+
+;;;; The author's setup as defaults
+
+(ert-deftest gm/bagatelle-review-test-defaults/options-faces-and-keep-your-own ()
+  ;; Loading the package made these the defaults.
+  (should (eq (default-value 'hunk-notes-auto-enable-in-diff-buffers) t))
+  (should (eq (default-value 'hunk-notes-default-agent) 'eca))
+  (should (eq (default-value 'hunk-notes-auto-submit-to-agent) t))
+  (should (equal (get 'hunk-notes-default-agent 'standard-value) '('eca)))
+  (should (equal (get 'diff-hl-insert 'face-defface-spec)
+                 '((t :foreground "#50fa7b" :background "#50fa7b"))))
+  (should (equal (face-attribute 'hunk-notes-comment-line-face :background
+                                 nil 'default)
+                 (if (>= (display-color-cells) 88) "#a9d1f5"
+                   (face-attribute 'highlight :background nil 'default))))
+  ;; A value changed before the package sets its default is kept.
+  (defvar gm/bagatelle-review-test-option)
+  (custom-declare-variable 'gm/bagatelle-review-test-option ''upstream "Doc."
+                           :type 'symbol :group 'gm/bagatelle-review)
+  (gm/bagatelle-review--set-default 'gm/bagatelle-review-test-option 'ours)
+  (should (eq (default-value 'gm/bagatelle-review-test-option) 'ours))
+  (set-default 'gm/bagatelle-review-test-option 'yours)
+  (gm/bagatelle-review--set-default 'gm/bagatelle-review-test-option 'ours-2)
+  (should (eq (default-value 'gm/bagatelle-review-test-option) 'yours)))
+
 ;;;; Keymap resolution
 
 (ert-deftest gm/bagatelle-review-test-keymaps/entry-map-and-vc-bindings ()
-  ;; The entry map is on C-c , (bound above), and the diff-hl
+  ;; The entry map is on C-c , (bound when the package loads), and the diff-hl
   ;; reference revision commands are on VC's C-x v prefix.
   ;; keymap-lookup answers prefix keys with an aggregate keymap, so the
   ;; entry map is asserted through the commands behind its keys.
@@ -424,7 +567,8 @@ leaves point on the file line."
         (should (eq (key-binding (kbd "C-c , c")) 'hunk-notes-comment-dwim))
         (should (eq (key-binding (kbd "C-c , o f"))
                     'gm/bagatelle-review-file-since-head))
-        ;; bagatelle-review shadows C-c , m inside review buffers.
+        ;; C-c , m reaches the package's command in review buffers, which
+        ;; refuses there.
         (should (eq (key-binding (kbd "C-c , m"))
                     'gm/bagatelle-review-magit-current))
         (should-error (gm/bagatelle-review-magit-current)
@@ -711,5 +855,5 @@ question CLEAR; return what the `copy' agent put on the kill ring."
       (should hunk-notes-mode)
       (should hunk-notes--auto-enabled))))
 
-(provide 'bagatelle-review-test)
-;;; bagatelle-review-test.el ends here
+(provide 'bagatelle--eca-diff-hl-hunk-notes-test)
+;;; bagatelle--eca-diff-hl-hunk-notes-test.el ends here
