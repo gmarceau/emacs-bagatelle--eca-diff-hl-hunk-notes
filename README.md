@@ -69,7 +69,8 @@ diff-hl alone:
 - A jump to a hunk that is off-screen puts it at the top of the window.
 - `C-x v s` stages the hunk at point. `C-x v r` sets the revision the
   bars compare against, for example the one before the agent's commits.
-- The bars are solid and bright: green, red and purple.
+- With the settings in the install block, the bars are solid and
+  bright: green, red and purple.
 
 hunk-notes alone:
 
@@ -81,9 +82,9 @@ hunk-notes alone:
 - Every send asks two questions: include the literal diff? clear the
   comments once sent? `gm/bagatelle-review-clear` clears a saved review
   later.
-- Diff buffers, magit's included, start annotatable. ECA is the default
-  agent, and the prompt is submitted in the chat, not only inserted.
-- The comments are light blue.
+- With the settings in the install block: diff buffers, magit's
+  included, start annotatable; ECA is the default agent and the prompt
+  is submitted in the chat; the comments are light blue.
 
 ## Requirements
 
@@ -100,14 +101,35 @@ hunk-notes alone:
 
 ```elisp
 (use-package diff-hl
-  :demand t)
+  :demand t
+  :custom-face
+  ;; Solid, bright fringe bars, for a dark background.  The foreground
+  ;; is the outline of a bar and the background is its fill.
+  (diff-hl-insert ((t (:foreground "#50fa7b" :background "#50fa7b"))))
+  (diff-hl-delete ((t (:foreground "#ff5555" :background "#ff5555"))))
+  (diff-hl-change ((t (:foreground "#bd93f9" :background "#bd93f9")))))
 
 (use-package eca
   :defer t)
 
 (use-package hunk-notes
   :vc (:url "https://github.com/ArthurHeymans/emacs-hunk-notes" :rev :newest)
-  :demand t)
+  :demand t
+  :custom
+  ;; Magit and other diff buffers start annotatable.
+  (hunk-notes-auto-enable-in-diff-buffers t)
+  ;; C-c , s sends to the ECA chat, and submits the prompt there.
+  (hunk-notes-default-agent 'eca)
+  (hunk-notes-auto-submit-to-agent t)
+  :custom-face
+  ;; Light blue comments, in place of hunk-notes' yellow.
+  (hunk-notes-comment-face
+   ((((class color) (min-colors 88))
+     :background "#d9ecff" :foreground "#222222" :extend t)))
+  (hunk-notes-comment-id-face
+   ((((class color) (min-colors 88))
+     :background "#a9d1f5" :foreground "#111111" :weight bold :extend t)))
+  (hunk-notes-comment-line-face ((t :background "#a9d1f5" :extend t))))
 
 (use-package bagatelle--eca-diff-hl-hunk-notes
   :vc (:url "https://github.com/gmarceau/emacs-bagatelle--eca-diff-hl-hunk-notes"
@@ -116,14 +138,18 @@ hunk-notes alone:
   :after (diff-hl hunk-notes))
 ```
 
-This is my own setup, as it is in my dotfiles. The code is on the
-`initial-import` branch for now, hence `:branch`.
+Copy the whole block into your init file. It is my own setup, as it
+is in my dotfiles. The code is on the `initial-import` branch for now,
+hence `:branch`.
 
-Loading the package sets everything up. There is no mode to turn on and
-nothing else to configure: it turns on `global-diff-hl-mode`,
-`diff-hl-flydiff-mode` and `global-diff-hl-show-hunk-mouse-mode`, adds
-its advice, binds the keys below and sets the defaults listed under
-[What the package sets for you](#what-the-package-sets-for-you).
+Loading the package sets up the behavior. There is no mode to turn on:
+it turns on `global-diff-hl-mode`, `diff-hl-flydiff-mode` and
+`global-diff-hl-show-hunk-mouse-mode`, adds its advice and binds the
+keys below.
+
+The package sets no option and no face. Everything Customize can set
+is in the block, under `:custom` and `:custom-face`, so you see it and
+can change it. See [The settings in the block](#the-settings-in-the-block).
 
 ## Commands and keys
 
@@ -201,26 +227,30 @@ uses are: `git-working-copy`, `git-unstaged`, `git-staged`,
 `git-range:<base>..<target>`. A comment made in one review does not show
 in another.
 
-## What the package sets for you
+## The settings in the block
 
-These are my choices, set as defaults when the package loads. For the
-options and the faces, a value you set yourself with Customize wins.
+These are my choices. Change or delete any of them in your copy.
 
-- `C-c ,` is bound to the entry map.
-- `hunk-notes-auto-enable-in-diff-buffers` is `t`,
-  `hunk-notes-default-agent` is `eca` and
-  `hunk-notes-auto-submit-to-agent` is `t`.
+- `hunk-notes-auto-enable-in-diff-buffers` is `t`: diff buffers,
+  magit's included, start annotatable. Without it you turn hunk-notes
+  on yourself, with `C-c , m` in a magit diff or `C-c , o d` in another
+  diff buffer.
+- `hunk-notes-default-agent` is `eca`: `C-c , s` sends to the ECA chat.
+  hunk-notes' own default copies the prompt to the kill ring.
+- `hunk-notes-auto-submit-to-agent` is `t`: the prompt is submitted in
+  the chat, not only inserted.
 - The faces `diff-hl-insert`, `diff-hl-delete` and `diff-hl-change` are
   solid `#50fa7b`, `#ff5555` and `#bd93f9`, chosen for a dark
-  background.
+  background. diff-hl's own colors are faint there.
 - The faces `hunk-notes-comment-face`, `hunk-notes-comment-id-face` and
-  `hunk-notes-comment-line-face` are light blue (`#d9ecff`, `#a9d1f5`).
+  `hunk-notes-comment-line-face` are light blue (`#d9ecff`, `#a9d1f5`),
+  in place of hunk-notes' yellow.
 
 ## Left to your own config
 
-- If you use flycheck, set `flycheck-indication-mode` to `right-fringe`.
-  It leaves the left fringe to diff-hl. It is another package's option,
-  so this package does not touch it.
+- If you use flycheck, set `flycheck-indication-mode` to `right-fringe`
+  (`:custom (flycheck-indication-mode 'right-fringe)` in its
+  `use-package` form). It leaves the left fringe to diff-hl.
 - In org-mode buffers, `C-c ,` is org's `org-priority`, so the review
   keys do not work there. Unbind it in `org-mode-map` if you want them.
 

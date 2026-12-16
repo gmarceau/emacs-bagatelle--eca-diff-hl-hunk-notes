@@ -475,30 +475,6 @@ start of the first line matching LINE-RE."
           (should (equal hunk-notes-diff-id (format "git-revision:%s" sha))))
         (should (null (gm/bagatelle-review-test-review-buffers)))))))
 
-;;;; The author's setup as defaults
-
-(ert-deftest gm/bagatelle-review-test-defaults/options-faces-and-keep-your-own ()
-  ;; Loading the package made these the defaults.
-  (should (eq (default-value 'hunk-notes-auto-enable-in-diff-buffers) t))
-  (should (eq (default-value 'hunk-notes-default-agent) 'eca))
-  (should (eq (default-value 'hunk-notes-auto-submit-to-agent) t))
-  (should (equal (get 'hunk-notes-default-agent 'standard-value) '('eca)))
-  (should (equal (get 'diff-hl-insert 'face-defface-spec)
-                 '((t :foreground "#50fa7b" :background "#50fa7b"))))
-  (should (equal (face-attribute 'hunk-notes-comment-line-face :background
-                                 nil 'default)
-                 (if (>= (display-color-cells) 88) "#a9d1f5"
-                   (face-attribute 'highlight :background nil 'default))))
-  ;; A value changed before the package sets its default is kept.
-  (defvar gm/bagatelle-review-test-option)
-  (custom-declare-variable 'gm/bagatelle-review-test-option ''upstream "Doc."
-                           :type 'symbol :group 'gm/bagatelle-review)
-  (gm/bagatelle-review--set-default 'gm/bagatelle-review-test-option 'ours)
-  (should (eq (default-value 'gm/bagatelle-review-test-option) 'ours))
-  (set-default 'gm/bagatelle-review-test-option 'yours)
-  (gm/bagatelle-review--set-default 'gm/bagatelle-review-test-option 'ours-2)
-  (should (eq (default-value 'gm/bagatelle-review-test-option) 'yours)))
-
 ;;;; Keymap resolution
 
 (ert-deftest gm/bagatelle-review-test-keymaps/entry-map-and-vc-bindings ()

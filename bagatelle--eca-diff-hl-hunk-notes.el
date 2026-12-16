@@ -88,64 +88,6 @@ your comments.  The default fits every kind of review: staged,
 unstaged, working copy, one commit and magit's own buffers."
   :type 'string)
 
-;;; The author's setup as defaults
-
-;; The forms in this section make the author's choices the defaults of
-;; three hunk-notes options, of the diff-hl bar faces and of the
-;; hunk-notes comment faces.  They change defaults only: what you set
-;; with Customize still wins.
-
-(defun gm/bagatelle-review--set-default (option value)
-  "Make VALUE the default of OPTION, unless you already changed OPTION.
-A value you saved with Customize, or set before this file loaded, is
-left alone.  This lets the package ship a setup without overriding
-yours."
-  (let ((standard (get option 'standard-value)))
-    (when (and standard
-               (not (get option 'saved-value))
-               (not (get option 'customized-value))
-               (not (get option 'theme-value))
-               (equal (default-value option) (eval (car standard) t)))
-      (set-default option value))
-    (put option 'standard-value (list (custom-quote value)))))
-
-;; Magit and other diff buffers start annotatable.
-(gm/bagatelle-review--set-default 'hunk-notes-auto-enable-in-diff-buffers t)
-;; `C-c , s' sends to the ECA chat, and submits the prompt there.
-(gm/bagatelle-review--set-default 'hunk-notes-default-agent 'eca)
-(gm/bagatelle-review--set-default 'hunk-notes-auto-submit-to-agent t)
-
-;; Solid, bright fringe bars.  diff-hl's own colors are faint on a dark
-;; background.  The foreground is the outline of a bar and the
-;; background is its fill, so both are set.
-(face-spec-set 'diff-hl-insert
-               '((t :foreground "#50fa7b" :background "#50fa7b"))
-               'face-defface-spec)
-(face-spec-set 'diff-hl-delete
-               '((t :foreground "#ff5555" :background "#ff5555"))
-               'face-defface-spec)
-(face-spec-set 'diff-hl-change
-               '((t :foreground "#bd93f9" :background "#bd93f9"))
-               'face-defface-spec)
-
-;; Light blue comments, in place of hunk-notes' yellow.
-(face-spec-set 'hunk-notes-comment-face
-               '((((class color) (min-colors 88))
-                  :background "#d9ecff" :foreground "#222222" :extend t)
-                 (t :inherit highlight :extend t))
-               'face-defface-spec)
-(face-spec-set 'hunk-notes-comment-id-face
-               '((((class color) (min-colors 88))
-                  :background "#a9d1f5" :foreground "#111111" :weight bold
-                  :extend t)
-                 (t :inherit font-lock-warning-face :weight bold))
-               'face-defface-spec)
-(face-spec-set 'hunk-notes-comment-line-face
-               '((((class color) (min-colors 88))
-                  :background "#a9d1f5" :extend t)
-                 (t :inherit highlight :extend t))
-               'face-defface-spec)
-
 ;;; diff-hl
 
 (defun gm/bagatelle-review--diff-hl-hunk-to-top (fn &rest args)
