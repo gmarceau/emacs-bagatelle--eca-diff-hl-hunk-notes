@@ -109,6 +109,14 @@ hunk-notes alone:
   (diff-hl-delete ((t (:foreground "#ff5555" :background "#ff5555"))))
   (diff-hl-change ((t (:foreground "#bd93f9" :background "#bd93f9")))))
 
+(use-package flycheck
+  ;; Only if you use flycheck: nothing here installs it.
+  :ensure nil
+  :defer t
+  :custom
+  ;; Flycheck's marks go to the right fringe; the left one is diff-hl's.
+  (flycheck-indication-mode 'right-fringe))
+
 (use-package eca
   :defer t)
 
@@ -239,6 +247,9 @@ These are my choices. Change or delete any of them in your copy.
   hunk-notes' own default copies the prompt to the kill ring.
 - `hunk-notes-auto-submit-to-agent` is `t`: the prompt is submitted in
   the chat, not only inserted.
+- `flycheck-indication-mode` is `right-fringe`: flycheck's marks leave
+  the left fringe to the diff-hl bars. It matters only if you use
+  flycheck; the form does not install it.
 - The faces `diff-hl-insert`, `diff-hl-delete` and `diff-hl-change` are
   solid `#50fa7b`, `#ff5555` and `#bd93f9`, chosen for a dark
   background. diff-hl's own colors are faint there.
@@ -248,9 +259,6 @@ These are my choices. Change or delete any of them in your copy.
 
 ## Left to your own config
 
-- If you use flycheck, set `flycheck-indication-mode` to `right-fringe`
-  (`:custom (flycheck-indication-mode 'right-fringe)` in its
-  `use-package` form). It leaves the left fringe to diff-hl.
 - In org-mode buffers, `C-c ,` is org's `org-priority`, so the review
   keys do not work there. Unbind it in `org-mode-map` if you want them.
 
