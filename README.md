@@ -1,4 +1,4 @@
-# bagatelle--eca-diff-hl-hunk-notes
+# emacs-bagatelle--eca-diff-hl-hunk-notes
 
 A *bagatelle* is a short, light piece of music, often a variation on
 someone else's tune. This repo is one: my tuning of tools that already
