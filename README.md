@@ -141,14 +141,13 @@ hunk-notes alone:
 
 (use-package bagatelle--eca-diff-hl-hunk-notes
   :vc (:url "https://github.com/gmarceau/emacs-bagatelle--eca-diff-hl-hunk-notes"
-       :branch "initial-import" :rev :newest)
+       :rev :newest)
   :demand t
   :after (diff-hl hunk-notes))
 ```
 
 Copy the whole block into your init file. It is my own setup, as it
-is in my dotfiles. The code is on the `initial-import` branch for now,
-hence `:branch`.
+is in my dotfiles.
 
 Loading the package sets up the behavior. There is no mode to turn on:
 it turns on `global-diff-hl-mode`, `diff-hl-flydiff-mode` and
