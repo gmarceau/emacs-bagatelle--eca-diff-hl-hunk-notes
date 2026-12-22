@@ -706,12 +706,14 @@ file that is.  When LINE is nil or past the last hunk, it is the
 OPEN is a function that opens a review buffer and returns it.  The
 file and line are the ones at point before the call (see
 `gm/bagatelle-review--location-at-point').  Point stays at the top
-of the review when that file is not in its diff.  Return the buffer."
+of the review when that file is not in its diff.  Point is then
+centered in the window.  Return the buffer."
   (pcase-let* ((`(,file ,line) (gm/bagatelle-review--location-at-point))
                (buf (funcall open)))
     (with-current-buffer buf
       (goto-char (or (and file (gm/bagatelle-review--diff-position file line))
-                     (point-min))))
+                     (point-min)))
+      (recenter-top-bottom))
     buf))
 
 (defun gm/bagatelle-review--review-commit (rev)

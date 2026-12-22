@@ -379,6 +379,21 @@ start of the first line matching LINE-RE."
       (should (equal (gm/bagatelle-review-test-current-line review)
                      "+d 2 changed")))))
 
+(ert-deftest gm/bagatelle-review-magit-current/centers-the-line-it-jumps-to ()
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (gm/bagatelle-review-test-status-fixture)
+    (let (centered)
+      (cl-letf (((symbol-function 'recenter)
+                 (lambda (&rest _)
+                   (push (list (buffer-name (window-buffer))
+                               (gm/bagatelle-review-test-current-line
+                                (window-buffer)))
+                         centered))))
+        (gm/bagatelle-review-test-magit-current-at
+         "^modified\\s-+d.txt$" "^\\+d 2 changed$"))
+      (should (equal centered
+                     '(("*hunk-notes git unstaged*" "+d 2 changed")))))))
+
 (ert-deftest gm/bagatelle-review-magit-current/staged-hunk-opens-staged-review-on-its-line ()
   (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
     (gm/bagatelle-review-test-status-fixture)
