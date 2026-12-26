@@ -220,9 +220,12 @@ That is why staged is on `i`, not `s`.
 
 ### Option
 
-- `gm/bagatelle-review-no-diff-note`: the text added to the prompt when
-  you send it without the literal diff. It tells the agent how to read
-  "old line N" and "new line N".
+- `gm/bagatelle-review-prompt-prelude`: the text that opens the prompt,
+  "Here is some feedback on `%s`" by default. `%s` becomes the command
+  that prints the diff the line numbers refer to; when that command is
+  not known, as in a diff buffer that VC made, the text is left out. It
+  replaces hunk-notes' own opening: the repository and revisions, the
+  instructions and `hunk-notes-prompt-response-format`.
 
 ## Where the comments are saved
 

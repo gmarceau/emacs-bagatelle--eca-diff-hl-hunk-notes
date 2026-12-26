@@ -673,14 +673,14 @@ question CLEAR; return what the `copy' agent put on the kill ring."
       (call-interactively #'hunk-notes-send-prompt-to-agent))
     (car kill-ring)))
 
-(ert-deftest gm/bagatelle-review-test-send/without-diff-explains-the-lines-and-clears ()
+(ert-deftest gm/bagatelle-review-test-send/without-diff-names-the-command-and-clears ()
   (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
     (with-current-buffer (gm/bagatelle-review-test-commented-working-copy)
       (let* ((file (hunk-notes-storage-file))
              (prompt (progn (should (file-exists-p file))
                             (gm/bagatelle-review-test-send 'copy nil t))))
         (should-not (string-match-p "```diff" prompt))
-        (should (string-search gm/bagatelle-review-no-diff-note prompt))
+        (should (string-search (gm/bagatelle-review--diff-command) prompt))
         (should (string-match-p "new line 2:\nfix it" prompt))
         (should-not hunk-notes-comments)
         (should-not (file-exists-p file))))))
@@ -691,9 +691,84 @@ question CLEAR; return what the `copy' agent put on the kill ring."
       (let ((prompt (gm/bagatelle-review-test-send 'copy t nil)))
         (should (string-match-p "```diff" prompt))
         (should (string-match-p "^\\+d 2 changed" prompt))
-        (should-not (string-search gm/bagatelle-review-no-diff-note prompt))
+        (should (string-search (gm/bagatelle-review--diff-command) prompt))
         (should (= 1 (length hunk-notes-comments)))
         (should (file-exists-p (hunk-notes-storage-file)))))))
+
+(ert-deftest gm/bagatelle-review-test-prelude/names-the-command-and-is-customizable ()
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (with-current-buffer (gm/bagatelle-review-test-commented-working-copy)
+      (dolist (hunk-notes-prompt-diff-scope '(none commented-hunks full))
+        (should (string-prefix-p
+                 (format "Here is some feedback on `%s`\n\n## "
+                         (gm/bagatelle-review--diff-command))
+                 (hunk-notes-generate-prompt)))
+        (should (string-search "fix it" (hunk-notes-generate-prompt)))
+        (let ((gm/bagatelle-review-prompt-prelude "My own text."))
+          (should (string-prefix-p "My own text.\n\n## "
+                                   (hunk-notes-generate-prompt))))
+        (let ((gm/bagatelle-review-prompt-prelude ""))
+          (should (string-prefix-p "## " (hunk-notes-generate-prompt))))))))
+
+(ert-deftest gm/bagatelle-review-test-prelude/unknown-shape-is-left-alone ()
+  (should (equal (gm/bagatelle-review--replace-prelude "Something else\n")
+                 "Something else\n")))
+
+(ert-deftest gm/bagatelle-review-test-prelude/left-out-when-command-unknown ()
+  (with-temp-buffer
+    (setq-local hunk-notes-diff-id "vc:*vc-diff*")
+    (should (equal (gm/bagatelle-review--replace-prelude
+                    "Intro\n\nRepository: x\n\n## Review comments\n\nc\n")
+                   "## Review comments\n\nc\n"))))
+
+(defun gm/bagatelle-review-test-hunks (text)
+  "Return the part of the diff TEXT from its first `@@' line, or nil."
+  (and (string-match "^@@" text) (substring text (match-beginning 0))))
+
+(ert-deftest gm/bagatelle-review-test-prelude/command-prints-the-reviewed-diff ()
+  "Run each review's command in a shell, from another directory.
+d.txt has one change committed, one staged and one unstaged, so each
+kind of review has a different diff."
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (gm/bagatelle-review-test-write "d.txt" "one\nd 2\nd 3\nd 4\nd 5\nd 6\nd 7\nd 8\n")
+    (gm/bagatelle-review-test-git "commit" "--quiet" "-am" "commit-two")
+    (gm/bagatelle-review-test-write "d.txt" "one\ntwo\nd 3\nd 4\nd 5\nd 6\nd 7\nd 8\n")
+    (gm/bagatelle-review-test-git "add" "d.txt")
+    (gm/bagatelle-review-test-write "d.txt" "one\ntwo\nthree\nd 4\nd 5\nd 6\nd 7\nd 8\n")
+    (dolist (open (list #'gm/bagatelle-review-working-copy
+                        #'hunk-notes-git-review-working-copy
+                        #'gm/bagatelle-review-unstaged
+                        #'gm/bagatelle-review-staged
+                        #'gm/bagatelle-review-last-commit
+                        (lambda () (gm/bagatelle-review-file-since-head "d.txt"))
+                        (lambda () (hunk-notes-git-review-range "HEAD~1" "HEAD"))))
+      (ert-info ((format "%S" open))
+        ;; Two of these share a buffer name, and hunk-notes keeps the old
+        ;; base revision when a reused buffer's new review has none.
+        (mapc #'kill-buffer (gm/bagatelle-review-test-review-buffers))
+        (let ((default-directory gm/bagatelle-review-test-root))
+          (with-current-buffer (funcall open)
+            (let* ((shown (gm/bagatelle-review-test-hunks
+                           (hunk-notes--buffer-diff-string)))
+                   (command (gm/bagatelle-review--diff-command))
+                   (default-directory temporary-file-directory))
+              (should shown)
+              (should (equal shown (gm/bagatelle-review-test-hunks
+                                    (shell-command-to-string command)))))))))))
+
+(ert-deftest gm/bagatelle-review-test-prelude/command-in-magit-diff-buffers ()
+  (gm/bagatelle-review-test-with-repo gm/bagatelle-review-test-status-files
+    (let ((git (format "git -C %s diff --no-ext-diff"
+                       (shell-quote-argument
+                        (directory-file-name (magit-toplevel))))))
+      (pcase-dolist (`(,range ,typearg ,files ,expected)
+                     '((nil nil nil "")
+                       (nil "--cached" nil " --cached")
+                       ("HEAD" nil ("d.txt") " HEAD -- d.txt")))
+        (with-current-buffer (magit-diff-setup-buffer range typearg nil files)
+          (setq-local hunk-notes-repo-root (magit-toplevel))
+          (should (equal (gm/bagatelle-review--diff-command)
+                         (concat git expected))))))))
 
 (ert-deftest gm/bagatelle-review-test-send/non-interactive-asks-nothing-and-keeps-comments ()
   "The batch send calls it this way."

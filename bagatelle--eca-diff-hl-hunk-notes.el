@@ -43,13 +43,13 @@
 (defvar magit-buffer-diff-range)
 (defvar magit-buffer-diff-typearg)
 (defvar magit-buffer-diff-args)
+(defvar magit-buffer-diff-files)
 (defvar magit-buffer-revision)
 (defvar magit-range-re)
 (defvar eca--sessions)
 (defvar eca--session-id-cache)
 (defvar diff-hl-next-previous-hunk-auto-recenter)
 (defvar hunk-notes-prompt-diff-scope)   ; let-bound below; keep it dynamic
-(defvar hunk-notes-prompt-response-format)
 (defvar hunk-notes-storage-directory)
 (defvar hunk-notes-comments)
 (defvar hunk-notes-show-comments-on-enable)
@@ -80,12 +80,17 @@
   :group 'tools
   :prefix "gm/bagatelle-review-")
 
-(defcustom gm/bagatelle-review-no-diff-note
-  "The diff itself is not included.  In the comments below, \"old line N\" is line N of the file before the change and \"new line N\" is line N after it.  The base and target revisions above name the two sides when given (\"index\" is the staged version, \"working-copy\" the file on disk); with no base, \"before\" is the parent of the target."
-  "Text added to the prompt when you send a review without the diff.
-It tells the agent how to read \"old line N\" and \"new line N\" in
-your comments.  The default fits every kind of review: staged,
-unstaged, working copy, one commit and magit's own buffers."
+(defcustom gm/bagatelle-review-prompt-prelude
+  "Here is some feedback on `%s`"
+  "Text that opens the prompt, before the diff and the comments.
+Each \"%s\" in it becomes the command that prints the reviewed diff,
+the one the line numbers in the prompt refer to.  When that command
+is not known, as in a diff buffer that VC made, a text with \"%s\" in
+it is left out.  When blank, the prompt has no opening text.
+
+It replaces all that hunk-notes writes there: the repository, backend
+and revisions, its instructions, and the text of
+`hunk-notes-prompt-response-format', which then has no effect."
   :type 'string)
 
 ;;; diff-hl
@@ -475,6 +480,85 @@ This saves a visit to each review buffer when several are open."
                          (mapconcat #'identity (nreverse problems) "; "))
                ""))))
 
+;;; The prompt's opening text
+
+(defun gm/bagatelle-review--diff-args ()
+  "Return the command, as a list, that prints the diff under review.
+The list starts with the program, git or jj, and leaves out the
+repository.  Return nil when the command is not known."
+  (let ((id (or hunk-notes-diff-id ""))
+        (base hunk-notes-base-revision)
+        (target hunk-notes-target-revision)
+        (diff '("git" "diff" "--no-ext-diff")))
+    (cond
+     ;; magit's own diff buffer.  The modes derived from it (stash,
+     ;; merge preview) build their diffs in other ways.
+     ((eq major-mode 'magit-diff-mode)
+      (append diff
+              (and magit-buffer-diff-typearg (list magit-buffer-diff-typearg))
+              (and (member "-R" magit-buffer-diff-args) '("-R"))
+              (and magit-buffer-diff-range (list magit-buffer-diff-range))
+              (and magit-buffer-diff-files
+                   (cons "--" magit-buffer-diff-files))))
+     ;; hunk-notes' own working-copy review has this key too, but no
+     ;; base: it is a plain `git diff'.
+     ((equal id "git-working-copy") (append diff (and base (list base))))
+     ((equal id "git-unstaged") diff)
+     ((equal id "git-staged") (append diff '("--cached")))
+     ((string-prefix-p "git-file:" id)
+      (append diff (list "HEAD" "--" (string-remove-prefix "git-file:" id))))
+     ((string-prefix-p "git-revision:" id) (list "git" "show" target))
+     ((string-prefix-p "git-range:" id) (append diff (list base target)))
+     ((equal id "jj-working-copy") '("jj" "diff"))
+     ((string-prefix-p "jj-revision:" id) (list "jj" "diff" "-r" target))
+     ((string-prefix-p "jj-range:" id)
+      (list "jj" "diff" "--from" base "--to" target)))))
+
+(defun gm/bagatelle-review--diff-command ()
+  "Return the shell command that prints the diff under review, or nil.
+It names the repository, so it works from any directory."
+  (when-let* ((args (gm/bagatelle-review--diff-args)))
+    (mapconcat #'shell-quote-argument
+               (append (list (car args)
+                             (if (equal (car args) "jj") "-R" "-C")
+                             (directory-file-name
+                              (expand-file-name (or hunk-notes-repo-root
+                                                    default-directory))))
+                       (cdr args))
+               " ")))
+
+(defun gm/bagatelle-review--prelude ()
+  "Return the opening text for a prompt from this buffer, maybe empty.
+See the option `gm/bagatelle-review-prompt-prelude'."
+  (let* ((text gm/bagatelle-review-prompt-prelude)
+         (command (and (string-search "%s" text)
+                       (gm/bagatelle-review--diff-command))))
+    (cond
+     ((string-blank-p text) "")
+     (command (string-replace "%s" command text))
+     ((string-search "%s" text) "")
+     (t text))))
+
+(defun gm/bagatelle-review--replace-prelude (prompt)
+  "Return PROMPT with your own opening text in place of hunk-notes'.
+Return PROMPT unchanged when hunk-notes' text is not found in it.
+
+Filter-return advice on `hunk-notes-generate-prompt'."
+  (let* ((case-fold-search nil)
+         (start (string-match "^Repository: " prompt))
+         (end (and start
+                   (string-match "^## \\(?:Diff\\|Review comments\\)"
+                                 prompt start))))
+    (if (not end)
+        prompt
+      (let ((prelude (gm/bagatelle-review--prelude)))
+        (concat prelude
+                (unless (string-empty-p prelude) "\n\n")
+                (substring prompt end))))))
+
+(advice-add 'hunk-notes-generate-prompt :filter-return
+            #'gm/bagatelle-review--replace-prelude)
+
 ;;; Send options and clearing
 
 ;; The forms in this section ask two questions at every send (include
@@ -575,12 +659,7 @@ argument."
            (hunk-notes-prompt-diff-scope
             (cond ((not with-diff) 'none)
                   ((eq hunk-notes-prompt-diff-scope 'none) 'commented-hunks)
-                  (t hunk-notes-prompt-diff-scope)))
-           (hunk-notes-prompt-response-format
-            (if with-diff
-                hunk-notes-prompt-response-format
-              (concat hunk-notes-prompt-response-format
-                      "\n\n" gm/bagatelle-review-no-diff-note))))
+                  (t hunk-notes-prompt-diff-scope))))
       (funcall fn agent)
       (when clear
         (with-current-buffer review
